@@ -1,0 +1,7 @@
+psycopg[binary]
+boto3
+pyarrow
+google-cloud-storage
+google-api-python-client
+google-authpython-dotenv
+google-cloud-bigquery
