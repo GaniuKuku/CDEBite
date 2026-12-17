@@ -35,3 +35,10 @@ airflow/simple_auth_manager_passwords.json.generated
 airflow/logs/
 airflow/airflow.db*
 airflow/*.pid
+
+# Python generated files
+__pycache__/
+*.py[cod]
+
+# Local ingestion data
+data/
