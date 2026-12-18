@@ -22,3 +22,9 @@ output "airflow_service_account_email" {
   description = "Service account used by the Airflow runtime."
   value       = google_service_account.airflow.email
 }
+
+
+output "sheets_ingestion_service_account" {
+  description = "Service account email for Google Sheets ingestion."
+  value       = google_service_account.sheets_ingestion.email
+}

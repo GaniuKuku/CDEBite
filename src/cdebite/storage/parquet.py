@@ -198,3 +198,121 @@ def write_parquet(
             output_path.unlink()
 
         raise
+
+
+def write_sheets_parquet(
+    records: list[dict],
+    columns: list[str],
+    dataset_name: str,
+    source_tab: str,
+    output_dir: str = "data/raw",
+    run_id: str | None = None,
+) -> dict:
+    """Write Google Sheets records to a schema-controlled Parquet file."""
+
+    run_id = run_id or uuid4().hex
+    loaded_at = datetime.now(timezone.utc)
+
+    metadata_fields = [
+        pa.field("source_file", pa.string(), nullable=False),
+        pa.field("source_tab", pa.string(), nullable=False),
+        pa.field("loaded_at", pa.timestamp("us", tz="UTC"), nullable=False),
+        pa.field("extraction_run_id", pa.string(), nullable=False),
+    ]
+
+    # Infer stable Arrow types from the extracted values.
+    fields = []
+
+    for column in columns:
+        values = [
+            record.get(column)
+            for record in records
+            if record.get(column) not in (None, "")
+        ]
+
+        if not values:
+            arrow_type = pa.string()
+        elif all(isinstance(v, bool) for v in values):
+            arrow_type = pa.bool_()
+        elif all(
+            isinstance(v, (int, float)) and not isinstance(v, bool)
+            for v in values
+        ):
+            arrow_type = pa.float64()
+        elif all(isinstance(v, str) for v in values):
+            arrow_type = pa.string()
+        else:
+            raise TypeError(
+                f"Mixed or unsupported values in "
+                f"{dataset_name}.{column}"
+            )
+
+        fields.append(pa.field(column, arrow_type, nullable=True))
+
+    schema = pa.schema(fields + metadata_fields)
+
+    output_path = (
+        Path(output_dir)
+        / "google_sheets"
+        / dataset_name
+        / "data.parquet"
+    )
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    enriched_records = []
+
+    for record in records:
+        enriched_record = dict(record)
+        enriched_record.update({
+            "source_file": dataset_name,
+            "source_tab": source_tab,
+            "loaded_at": loaded_at,
+            "extraction_run_id": run_id,
+        })
+        enriched_records.append(enriched_record)
+
+    writer = None
+
+    try:
+        writer = pq.ParquetWriter(
+            output_path,
+            schema,
+            compression="snappy",
+        )
+
+        if enriched_records:
+            table = pa.Table.from_pylist(
+                enriched_records,
+                schema=schema,
+            )
+            writer.write_table(table)
+
+        writer.close()
+        writer = None
+
+        logger.info(
+            "Wrote %s rows from Google Sheet %s to %s",
+            len(records),
+            dataset_name,
+            output_path,
+        )
+
+        return {
+            "table": dataset_name,
+            "rows": len(records),
+            "path": str(output_path),
+            "run_id": run_id,
+        }
+
+    except Exception:
+        if writer is not None:
+            try:
+                writer.close()
+            except Exception:
+                logger.exception("Failed to close Parquet writer")
+
+        if output_path.exists():
+            output_path.unlink()
+
+        raise
