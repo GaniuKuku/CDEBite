@@ -1,0 +1,23 @@
+SELECT
+    order_id,
+    user_id,
+    restaurant_id,
+    courier_id,
+    delivery_latitude,
+    delivery_longitude,
+    UPPER(TRIM(promo_code)) AS promo_code,
+    order_status,
+    subtotal_amount,
+    delivery_fee,
+    discount_amount,
+    total_amount,
+    placed_at,
+    preparing_at,
+    picked_up_at,
+    delivered_at,
+    cancelled_at,
+    updated_at,
+    source_table,
+    loaded_at,
+    extraction_run_id
+FROM {{ source('cdebite_raw', 'orders') }}

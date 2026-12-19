@@ -1,0 +1,21 @@
+version: 2
+
+sources:
+  - name: cdebite_raw
+    database: cdebite-517321
+    schema: cdebite_raw
+    description: Raw data ingested from PostgreSQL, AWS S3, and Google Sheets.
+
+    tables:
+      - name: users
+      - name: restaurants
+      - name: orders
+      - name: order_items
+      - name: payments
+      - name: couriers
+      - name: app_events
+      - name: driver_gps_pings
+      - name: support_refunds_disputes
+      - name: restuarant_commission_contracts
+      - name: marketing_campaigns_promos
+      - name: courier_shifts_incentives
