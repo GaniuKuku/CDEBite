@@ -42,3 +42,8 @@ __pycache__/
 
 # Local ingestion data
 data/
+# dbt generated files
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+logs/
