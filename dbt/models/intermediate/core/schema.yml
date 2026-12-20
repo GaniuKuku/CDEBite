@@ -1,0 +1,14 @@
+version: 2
+
+models:
+  - name: int_driver_gps_pings
+    description: >
+      Deduplicated courier GPS pings, retaining the latest received
+      record for each ping_id.
+
+    columns:
+      - name: ping_id
+        description: Unique identifier for a GPS ping.
+        data_tests:
+          - unique
+          - not_null
