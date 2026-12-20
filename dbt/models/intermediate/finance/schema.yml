@@ -1,0 +1,82 @@
+version: 2
+
+models:
+  - name: int_order_payment_summary
+    description: >
+      Order-level payment summary aggregating successful and failed
+      payment attempts without inflating payment amounts.
+
+    columns:
+      - name: order_id
+        description: Unique order identifier.
+        data_tests:
+          - unique
+          - not_null
+ 
+  - name: int_order_restaurant_commission
+    description: >
+      Order-level restaurant commission contract mapping, retaining
+      the contract and commission rate effective when each order was placed.
+
+    columns:
+      - name: order_id
+        description: Unique order identifier.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: contract_id
+        description: Contract applicable to the order.
+        data_tests:
+          - not_null
+
+      - name: commission_pct
+        description: Historical commission percentage applicable to the order.
+        data_tests:
+          - not_null
+
+  - name: int_order_refund_summary
+    description: >
+      Order-level refund summary aggregating refund tickets and
+      separating approved, pending, and rejected refund amounts.
+
+    columns:
+      - name: order_id
+        description: Unique order identifier.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: refund_ticket_count
+        description: Number of refund tickets associated with the order.
+
+      - name: approved_refund_amount
+        description: Recorded refund amount associated with approved tickets.
+
+      - name: pending_refund_amount
+        description: Recorded refund amount associated with pending tickets.
+
+  - name: int_order_promotions
+    description: >
+      Order-level promotional campaign mapping, retaining campaign
+      details and identifying orders that meet the campaign minimum
+      subtotal requirement.
+
+    columns:
+      - name: order_id
+        description: Unique order identifier.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: campaign_promo_id
+        description: Identifier of the promotional campaign.
+        data_tests:
+          - not_null
+
+      - name: meets_campaign_minimum_subtotal
+        description: >
+          Indicates whether the order subtotal meets the minimum
+          subtotal specified by the associated campaign.
+        data_tests:
+          - not_null
