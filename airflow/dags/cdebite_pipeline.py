@@ -156,13 +156,14 @@ def create_bq_load_task(
             bq --location={BQ_LOCATION} load \
                 --replace --source_format=PARQUET{autodetect_option} \
                 {GCP_PROJECT}:cdebite_raw.{table_name} \
-                '{{{{ ti.xcom_pull(task_ids="postgres_source.resolve_postgres_snapshot")["{table_name}"] }}}}'
+                '{source_uri}'
         """
 
     return BashOperator(
         task_id=task_id,
         bash_command=load_command,
     )
+
 
 
 default_args = {
@@ -226,7 +227,7 @@ with DAG(
                 source_uri=(
                     "{{ ti.xcom_pull("
                     "task_ids='postgres_source.resolve_postgres_snapshot'"
-                    f")['{table}'] }}"
+                    f")['{table}'] }}}}"
                 ),
             )
             for table in POSTGRES_TABLES

@@ -1,0 +1,14 @@
+apache-airflow-providers-standard==1.17.0
+apache-airflow-providers-smtp==3.0.3
+
+psycopg[binary]
+boto3
+pyarrow
+google-cloud-storage
+google-api-python-client
+google-auth
+python-dotenv
+google-cloud-bigquery
+
+dbt==2.0.20
+psycopg2-binary
