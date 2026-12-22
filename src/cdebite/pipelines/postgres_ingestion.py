@@ -1,10 +1,11 @@
-
+import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 from dotenv import load_dotenv
+from google.cloud import storage
 
 from cdebite.sources.postgres import (
     TABLES,
@@ -24,8 +25,58 @@ BUCKET_NAME = "cdebite-raw-517321"
 logger = logging.getLogger(__name__)
 
 
+def publish_manifest(
+    run_id: str,
+    load_date: str,
+    completed_at: str,
+    successful_tables: dict,
+) -> None:
+    """Publish immutable and latest pointers for a completed snapshot."""
+
+    manifest = {
+        "status": "completed",
+        "source": "postgres",
+        "schema": SOURCE_SCHEMA,
+        "run_id": run_id,
+        "load_date": load_date,
+        "completed_at": completed_at,
+        "expected_tables": TABLES,
+        "successful_tables": successful_tables,
+    }
+
+    client = storage.Client()
+    bucket = client.bucket(BUCKET_NAME)
+
+    manifest_json = json.dumps(manifest, indent=2)
+
+    immutable_path = (
+        f"postgres/{SOURCE_SCHEMA}/_manifests/"
+        f"load_date={load_date}/run_id={run_id}/manifest.json"
+    )
+
+    immutable_blob = bucket.blob(immutable_path)
+    immutable_blob.upload_from_string(
+        manifest_json,
+        content_type="application/json",
+    )
+
+    latest_blob = bucket.blob(
+        f"postgres/{SOURCE_SCHEMA}/_manifests/latest.json"
+    )
+    latest_blob.upload_from_string(
+        manifest_json,
+        content_type="application/json",
+    )
+
+    logger.info(
+        "Published completed PostgreSQL manifest: gs://%s/%s",
+        BUCKET_NAME,
+        immutable_path,
+    )
+
+
 def run_postgres_ingestion() -> dict:
-    """Extract PostgreSQL tables, write Parquet, and upload to GCS."""
+    """Extract PostgreSQL tables and publish a manifest after full success."""
 
     load_dotenv(Path(".env"), override=True)
 
@@ -112,6 +163,24 @@ def run_postgres_ingestion() -> dict:
                 f"{summary['failed_tables']}"
             )
 
+        if set(summary["successful_tables"]) != set(TABLES):
+            raise RuntimeError(
+                "Cannot publish manifest: not all expected tables "
+                "were successfully extracted."
+            )
+
+        completed_at = datetime.now(timezone.utc).isoformat()
+
+        publish_manifest(
+            run_id=run_id,
+            load_date=load_date,
+            completed_at=completed_at,
+            successful_tables=summary["successful_tables"],
+        )
+
+        summary["status"] = "completed"
+        summary["completed_at"] = completed_at
+
         return summary
 
     finally:
@@ -125,4 +194,4 @@ if __name__ == "__main__":
     )
 
     result = run_postgres_ingestion()
-    print(result)
+    print(json.dumps(result, indent=2))
