@@ -35,3 +35,11 @@ airflow/*.pid
 **/service-account*.json
 **/*credentials*.json
 **/application_default_credentials.json
+
+# dbt generated files
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+
+# Project runtime logs
+logs/
