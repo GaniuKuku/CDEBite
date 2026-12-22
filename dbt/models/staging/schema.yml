@@ -1,0 +1,233 @@
+
+version: 2
+
+models:
+  - name: stg_postgres__users
+    description: "Cleaned customer account records from Supabase. Grain: one row per user."
+    columns:
+      - name: user_id
+        description: "Primary key uniquely identifying each customer."
+        data_tests:
+          - not_null
+          - unique
+
+  - name: stg_postgres__restaurants
+    description: "Cleaned partner restaurant attributes from Supabase. Grain: one row per restaurant."
+    columns:
+      - name: restaurant_id
+        description: "Primary key uniquely identifying each restaurant."
+        data_tests:
+          - not_null
+          - unique
+
+  - name: stg_postgres__orders
+    description: "Cleaned customer order records with normalized promo codes. Grain: one row per order."
+    columns:
+      - name: order_id
+        description: "Primary key uniquely identifying each order."
+        data_tests:
+          - not_null
+          - unique
+      - name: user_id
+        description: "Foreign key referencing the customer who placed the order."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__users')
+                field: user_id
+      - name: restaurant_id
+        description: "Foreign key referencing the restaurant fulfilling the order."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__restaurants')
+                field: restaurant_id
+      - name: courier_id
+        description: "Optional foreign key referencing the assigned courier (null for unassigned orders)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__couriers')
+                field: courier_id
+
+  - name: stg_postgres__order_items
+    description: "Cleaned line-item details for customer orders. Grain: one row per order line item."
+    columns:
+      - name: order_item_id
+        description: "Primary key uniquely identifying each order line item."
+        data_tests:
+          - not_null
+          - unique
+      - name: order_id
+        description: "Foreign key referencing the parent order."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__orders')
+                field: order_id
+
+  - name: stg_postgres__payments
+    description: "Cleaned payment attempt records from Supabase (up to 2 attempts per order). Grain: one row per payment attempt."
+    columns:
+      - name: payment_id
+        description: "Primary key uniquely identifying each payment attempt."
+        data_tests:
+          - not_null
+          - unique
+      - name: order_id
+        description: "Foreign key referencing the order associated with the payment attempt."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__orders')
+                field: order_id
+
+  - name: stg_postgres__couriers
+    description: "Cleaned delivery courier profiles from Supabase. Grain: one row per courier."
+    columns:
+      - name: courier_id
+        description: "Primary key uniquely identifying each courier."
+        data_tests:
+          - not_null
+          - unique
+
+  - name: stg_s3__app_events
+    description: "Application user interaction events from S3. Grain: one row per app event."
+    columns:
+      - name: event_id
+        description: "Primary key uniquely identifying each application event."
+        data_tests:
+          - not_null
+          - unique
+      - name: user_id
+        description: "Foreign key referencing the user who triggered the event."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__users')
+                field: user_id
+      - name: order_id
+        description: "Optional foreign key referencing an order (populated post-checkout)."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__orders')
+                field: order_id
+      - name: restaurant_id
+        description: "Optional foreign key referencing a viewed or selected restaurant."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__restaurants')
+                field: restaurant_id
+
+  - name: stg_s3__driver_gps_pings
+    description: "Raw courier GPS telemetry pings from S3 (retains 832 network retry duplicates for downstream deduplication in intermediate). Grain: one row per raw ping record."
+    columns:
+      - name: ping_id
+        description: "Identifier for each GPS ping (non-unique in staging by design; deduplicated in intermediate)."
+        data_tests:
+          - not_null
+      - name: courier_id
+        description: "Foreign key referencing the courier transmitting the GPS ping."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__couriers')
+                field: courier_id
+      - name: order_id
+        description: "Optional foreign key referencing the active delivery order."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__orders')
+                field: order_id
+
+  - name: stg_sheets__support_refunds_disputes
+    description: "Customer support refund and dispute tickets with normalized order IDs and UTC timestamps. Grain: one row per support ticket."
+    columns:
+      - name: ticket_id
+        description: "Primary key uniquely identifying each support/refund ticket."
+        data_tests:
+          - not_null
+          - unique
+      - name: order_id_normalized
+        description: "Standardized order ID (leading '#' stripped) verified to join 100% with orders."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__orders')
+                field: order_id
+      - name: status
+        description: "Approval status of the refund ticket."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - approved
+                  - pending
+
+  - name: stg_sheets__restaurant_contracts
+    description: "Historical and current restaurant commission contract periods converted from spreadsheet serial dates (2099-12-31 indicates open-ended current contract). Grain: one row per contract period."
+    columns:
+      - name: contract_id
+        description: "Primary key uniquely identifying each restaurant contract period."
+        data_tests:
+          - not_null
+          - unique
+      - name: restaurant_id
+        description: "Foreign key referencing the contracted restaurant (2 consecutive periods per restaurant)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__restaurants')
+                field: restaurant_id
+
+  - name: stg_sheets__marketing_campaigns_promos
+    description: "Marketing campaign definitions and normalized promotional codes. Grain: one row per campaign promo."
+    columns:
+      - name: campaign_promo_id
+        description: "Primary key uniquely identifying each promotional campaign."
+        data_tests:
+          - not_null
+          - unique
+      - name: promo_code_normalized
+        description: "Uppercased and trimmed promo code for deterministic joins to orders and app events."
+        data_tests:
+          - not_null
+          - unique
+      - name: discount_type
+        description: "Determines whether discount_value is a fixed monetary amount or a percentage."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - fixed_amount
+                  - percentage
+
+  - name: stg_sheets__courier_shifts_incentives
+    description: "Scheduled courier shift blocks and compensation rates converted from spreadsheet serial timestamps. Grain: one row per courier shift."
+    columns:
+      - name: shift_id
+        description: "Primary key uniquely identifying each courier shift."
+        data_tests:
+          - not_null
+          - unique
+      - name: courier_id
+        description: "Foreign key referencing the scheduled courier."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_postgres__couriers')
+                field: courier_id

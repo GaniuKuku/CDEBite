@@ -1,0 +1,388 @@
+version: 2
+
+models:
+  - name: dim_users
+    description: >
+      User dimension containing the latest available record for each user.
+      Grain: one row per user.
+    columns:
+      - name: user_id
+        description: Unique identifier for each user.
+        tests:
+          - not_null
+          - unique
+
+      - name: full_name
+        description: User's full name.
+
+      - name: email
+        description: User's email address.
+
+      - name: phone_number
+        description: User's phone number.
+
+      - name: city
+        description: User's city.
+
+      - name: signup_at
+        description: Timestamp when the user registered.
+
+      - name: account_status
+        description: Current account status from the latest available record.
+
+      - name: updated_at
+        description: Timestamp of the latest user record update.
+
+  - name: dim_restaurants
+    description: >
+      Restaurant dimension containing the latest available record for each
+      restaurant. Grain: one row per restaurant.
+    columns:
+      - name: restaurant_id
+        description: Unique identifier for each restaurant.
+        tests:
+          - not_null
+          - unique
+
+      - name: restaurant_name
+        description: Name of the restaurant.
+
+      - name: cuisine_type
+        description: Restaurant cuisine category.
+
+      - name: city
+        description: City where the restaurant operates.
+
+      - name: street_address
+        description: Restaurant's street address.
+
+      - name: latitude
+        description: Restaurant latitude.
+
+      - name: longitude
+        description: Restaurant longitude.
+
+      - name: avg_prep_time_mins
+        description: Current average restaurant preparation time in minutes.
+
+      - name: is_active
+        description: Indicates whether the restaurant is currently active.
+
+      - name: created_at
+        description: Timestamp when the restaurant record was created.
+
+      - name: updated_at
+        description: Timestamp of the latest restaurant record update.
+
+  - name: dim_couriers
+    description: >
+      Courier dimension containing the latest available record for each
+      courier. Grain: one row per courier.
+    columns:
+      - name: courier_id
+        description: Unique identifier for each courier.
+        tests:
+          - not_null
+          - unique
+
+      - name: full_name
+        description: Courier's full name.
+
+      - name: phone_number
+        description: Courier's phone number.
+
+      - name: city
+        description: Courier's city.
+
+      - name: vehicle_type
+        description: Vehicle type used by the courier.
+
+      - name: created_at
+        description: Timestamp when the courier record was created.
+
+  - name: fct_orders
+    description: >
+      Order-level fact containing order values, lifecycle timestamps,
+      delivery durations, and preparation-time comparisons.
+      Grain: one row per order.
+    columns:
+      - name: order_id
+        description: Unique identifier for each order.
+        tests:
+          - not_null
+          - unique
+
+      - name: user_id
+        description: User who placed the order.
+        tests:
+          - not_null
+
+      - name: restaurant_id
+        description: Restaurant fulfilling the order.
+        tests:
+          - not_null
+
+      - name: courier_id
+        description: Courier assigned to the order.
+
+      - name: promo_code
+        description: Promotion code recorded on the order.
+
+      - name: order_status
+        description: Current order status.
+
+      - name: subtotal_amount
+        description: Order subtotal before delivery fees and discounts.
+
+      - name: delivery_fee
+        description: Delivery fee recorded for the order.
+
+      - name: discount_amount
+        description: Discount amount recorded for the order.
+
+      - name: total_amount
+        description: Total order amount recorded by the transactional system.
+
+      - name: delivery_latitude
+        description: Delivery destination latitude.
+
+      - name: delivery_longitude
+        description: Delivery destination longitude.
+
+      - name: placed_at
+        description: Timestamp when the order was placed.
+        tests:
+          - not_null
+
+      - name: preparing_at
+        description: Timestamp when restaurant preparation began.
+
+      - name: picked_up_at
+        description: Timestamp when the courier picked up the order.
+
+      - name: delivered_at
+        description: Timestamp when the order was delivered.
+
+      - name: cancelled_at
+        description: Timestamp when the order was cancelled, where applicable.
+
+      - name: updated_at
+        description: Timestamp of the latest order update.
+
+      - name: restaurant_avg_prep_time_mins
+        description: Current restaurant average preparation-time benchmark.
+
+      - name: acceptance_delay_mins
+        description: Minutes between order placement and preparation start.
+
+      - name: prep_duration_mins
+        description: Minutes between preparation start and courier pickup.
+
+      - name: transit_duration_mins
+        description: Minutes between courier pickup and delivery.
+
+      - name: total_delivery_mins
+        description: Minutes between order placement and delivery.
+
+      - name: prep_time_variance_vs_current_avg_mins
+        description: >
+          Difference between actual preparation duration and the current
+          restaurant average benchmark. This is not a historical SLA variance.
+
+  - name: fct_order_items
+    description: >
+      Order-item fact containing individual items and their associated order
+      details. Grain: one row per order item.
+    columns:
+      - name: order_item_id
+        description: Unique identifier for each order item.
+        tests:
+          - not_null
+          - unique
+
+      - name: order_id
+        description: Order containing the item.
+        tests:
+          - not_null
+
+      - name: user_id
+        description: User associated with the order.
+
+      - name: restaurant_id
+        description: Restaurant associated with the order.
+
+      - name: item_name
+        description: Name of the ordered item.
+
+      - name: item_category
+        description: Category of the ordered item.
+
+      - name: quantity
+        description: Quantity of the item ordered.
+
+      - name: unit_price
+        description: Price per unit.
+
+      - name: line_total
+        description: Total amount for the item line.
+
+      - name: item_created_at
+        description: Timestamp when the order item was created.
+
+      - name: order_placed_at
+        description: Timestamp when the associated order was placed.
+
+      - name: order_status
+        description: Status of the associated order.
+
+  - name: fct_app_events
+    description: >
+      Application event fact containing user and session activity captured
+      from application event data. Grain: one row per event.
+    columns:
+      - name: event_id
+        description: Unique identifier for each application event.
+        tests:
+          - not_null
+          - unique
+
+      - name: session_id
+        description: Session associated with the event.
+
+      - name: user_id
+        description: User associated with the event, where available.
+
+      - name: order_id
+        description: Order associated with the event, where available.
+
+      - name: restaurant_id
+        description: Restaurant associated with the event, where available.
+
+      - name: event_name
+        description: Name of the application event.
+        tests:
+          - not_null
+
+      - name: event_timestamp
+        description: Timestamp when the event occurred.
+        tests:
+          - not_null
+
+      - name: ingested_at
+        description: Timestamp when the event was ingested.
+
+      - name: promo_code
+        description: Promotion code associated with the event, where available.
+
+      - name: device_platform
+        description: Platform used to generate the event.
+
+      - name: app_version
+        description: Application version associated with the event.
+
+      - name: city
+        description: City associated with the event.
+
+      - name: event_properties
+        description: Additional event attributes stored as event properties.
+
+  - name: fct_driver_gps_pings
+    description: >
+      Courier GPS fact containing deduplicated location pings from the
+      intermediate GPS model. Grain: one row per ping.
+    columns:
+      - name: ping_id
+        description: Unique identifier for each GPS ping.
+        tests:
+          - not_null
+          - unique
+
+      - name: courier_id
+        description: Courier associated with the GPS ping.
+        tests:
+          - not_null
+
+      - name: order_id
+        description: Order associated with the ping, where available.
+
+      - name: ping_timestamp
+        description: Timestamp when the GPS ping was recorded.
+        tests:
+          - not_null
+
+      - name: received_at
+        description: Timestamp when the ping was received.
+
+      - name: latitude
+        description: GPS latitude.
+
+      - name: longitude
+        description: GPS longitude.
+
+      - name: speed_kmh
+        description: Courier speed in kilometres per hour.
+
+      - name: heading_deg
+        description: Direction of travel in degrees.
+
+      - name: accuracy_m
+        description: GPS accuracy in metres.
+
+      - name: courier_status
+        description: Courier status recorded with the GPS ping.
+
+      - name: battery_pct
+        description: Courier device battery percentage.
+
+  - name: fct_courier_shifts
+    description: >
+      Courier shift fact containing shift schedules, durations, and
+      compensation rates. Grain: one row per courier shift.
+    columns:
+      - name: shift_id
+        description: Unique identifier for each courier shift.
+        tests:
+          - not_null
+          - unique
+
+      - name: courier_id
+        description: Courier assigned to the shift.
+        tests:
+          - not_null
+
+      - name: city
+        description: City where the shift takes place.
+
+      - name: vehicle_type
+        description: Vehicle type used during the shift.
+
+      - name: shift_start_ts
+        description: Shift start timestamp.
+        tests:
+          - not_null
+
+      - name: shift_end_ts
+        description: Shift end timestamp.
+        tests:
+          - not_null
+
+      - name: shift_duration_hours
+        description: Calculated shift duration in hours.
+
+      - name: base_hourly_rate
+        description: Base hourly compensation rate.
+
+      - name: peak_bonus_per_order
+        description: Additional compensation per qualifying peak-period order.
+
+      - name: source_file
+        description: Source spreadsheet file.
+
+      - name: source_tab
+        description: Source spreadsheet tab.
+
+      - name: loaded_at
+        description: Timestamp when the source data was loaded.
+
+      - name: extraction_run_id
+        description: Identifier for the extraction run.

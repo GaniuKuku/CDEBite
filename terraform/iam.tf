@@ -66,3 +66,29 @@ resource "google_bigquery_dataset_iam_member" "airflow_marts_editor" {
   role       = "roles/bigquery.dataEditor"
   member     = "serviceAccount:${google_service_account.airflow.email}"
 }
+
+# Dedicated identity for Google Sheets ingestion.
+resource "google_service_account" "sheets_ingestion" {
+  project      = var.project_id
+  account_id   = "cdebite-sheets-ingestion"
+  display_name = "CDEBite Sheets Ingestion"
+  description  = "Identity for reading CDEBite operational and commercial Google Sheets."
+
+  depends_on = [google_project_service.iam]
+}
+
+# Allow the local developer account to impersonate the Sheets service account.
+resource "google_service_account_iam_member" "sheets_impersonation" {
+  service_account_id = google_service_account.sheets_ingestion.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "user:ganiukuku@gmail.com"
+
+  depends_on = [google_project_service.iamcredentials]
+}
+
+# Allow Google Sheets ingestion to write raw Parquet files.
+resource "google_storage_bucket_iam_member" "raw_sheets_ingestion" {
+  bucket = google_storage_bucket.raw.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${google_service_account.sheets_ingestion.email}"
+}

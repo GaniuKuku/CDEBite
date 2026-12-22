@@ -1,10 +1,18 @@
+
 # Environment variables and secrets
 .env
 .env.*
 !.env.example
+secrets/
+
+# Sensitive credentials
+**/service-account*.json
+**/*credentials*.json
+**/application_default_credentials.json
 
 # Python
 __pycache__/
+*.py[cod]
 .venv/
 venv/
 
@@ -22,7 +30,6 @@ override.tf.json
 *_override.tf.json
 .terraformrc
 terraform.rc
-secrets/
 
 # Airflow runtime and generated files
 airflow/airflow.cfg
@@ -31,15 +38,14 @@ airflow/logs/
 airflow/airflow.db*
 airflow/*.pid
 
-# Sensitive credentials
-**/service-account*.json
-**/*credentials*.json
-**/application_default_credentials.json
-
 # dbt generated files
 dbt/target/
 dbt/logs/
 dbt/dbt_packages/
 
+# Local ingestion data
+data/
+
 # Project runtime logs
 logs/
+
