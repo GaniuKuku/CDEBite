@@ -51,10 +51,7 @@ def build_arrow_schema(
         scale,
     ) in columns:
 
-        if udt_name == "uuid":
-            arrow_type = pa.string()
-
-        elif data_type in (
+        if udt_name == "uuid" or data_type in (
             "character varying",
             "character",
             "text",

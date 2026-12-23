@@ -2,7 +2,6 @@
 import logging
 import tempfile
 from datetime import datetime, timezone
-from pathlib import Path
 from uuid import uuid4
 
 from cdebite.sources.google_sheets import (
