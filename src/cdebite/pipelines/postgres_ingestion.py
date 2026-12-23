@@ -8,17 +8,16 @@ from dotenv import load_dotenv
 from google.cloud import storage
 
 from cdebite.sources.postgres import (
-    TABLES,
     SOURCE_SCHEMA,
+    TABLES,
     extract_table,
     get_connection,
 )
+from cdebite.storage.gcs import upload_file
 from cdebite.storage.parquet import (
     build_arrow_schema,
     write_parquet,
 )
-from cdebite.storage.gcs import upload_file
-
 
 BUCKET_NAME = "cdebite-raw-517321"
 
