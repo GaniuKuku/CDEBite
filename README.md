@@ -1,39 +1,479 @@
 # CDEBite Data Platform
 
+A multi-source data platform for consolidating food delivery data, transforming it into reliable analytical models, and making it available for business reporting.
+
 ## 1. Project Overview
 
-CDEBite is an on-demand food delivery platform headquartered in Lisbon, Portugal, connecting customers with local restaurants and couriers across Lisbon, Porto, Braga, and Coimbra.
+CDEBite is an on-demand food delivery platform headquartered in Lisbon, Portugal. It connects customers with restaurants and couriers across Lisbon, Porto, Braga and Coimbra.
 
-As the platform scales, its operational and commercial data is distributed across multiple independent systems, including a transactional PostgreSQL database, event and telemetry data stored in Amazon S3, and operational and commercial trackers maintained in Google Sheets.
+The business data was spread across three separate systems: a PostgreSQL database containing transactional records, Amazon S3 containing event and courier telemetry data, and Google Sheets used for operational and commercial tracking.
 
-This project focuses on designing and implementing a unified data platform that consolidates these disparate data sources into a centralized, reliable, and analytics-ready environment.
+Working across these systems made it difficult to get a consistent view of business performance. Payment attempts, delivery activity, customer behaviour, restaurant commission agreements and courier compensation were not available in one place.
 
-The platform is intended to establish a consistent foundation for business reporting, operational analytics, financial reconciliation, and future data-driven initiatives.
+I built this platform to bring those sources together, preserve the original data, and transform it into a central analytical warehouse. The resulting models are designed to support reporting across finance, delivery operations and marketing.
 
-## 2. Business Background
+## 2. Business Background and Objectives
 
-CDEBite's data infrastructure has evolved across independently managed systems without a unified data management and modeling approach. This has created challenges for teams that depend on accurate and consistent information to monitor business performance and make operational decisions.
+The project addresses four main business problems:
 
-The key business challenges include:
+**Order profitability and financial reconciliation**
 
-**Order Profitability:** Finance and operations lack a consolidated view of the actual contribution margin per order. Payment retries, promotional discounts, restaurant commission rates, courier compensation, and customer refunds are maintained across different systems.
+Payment retries, promotional discounts, restaurant commission agreements, courier compensation and customer refunds are recorded separately. Bringing these records together makes it possible to analyse the financial components of an order more consistently.
 
-**Delivery Performance:** The business lacks sufficient visibility into the factors contributing to delivery delays and cancellations, making it difficult to distinguish between restaurant preparation delays, courier transit times, shift coverage gaps, and peak-hour congestion.
+**Delivery performance**
 
-**Marketing Performance:** Marketing teams have limited visibility into promotional effectiveness, customer retention, and the stages at which users abandon the application-to-checkout journey.
+The business needs better visibility into restaurant preparation times, courier activity, delivery durations, cancellations and differences across cities.
 
-**Data Reliability and Reconciliation:** Inconsistent spreadsheet formats, duplicate payment and GPS events, late-arriving data, and changing commercial agreements create reporting discrepancies and increase the effort required to reconcile business information.
+**Marketing and customer behaviour**
 
-## 3. Project Objectives
+App events and promotional data can be used to examine the customer journey, campaign usage and where users leave the ordering process.
 
-The primary objective is to design and implement a production-grade unified data platform that integrates CDEBite's transactional, event-driven, and operational data into a centralized analytical environment.
+**Data reliability**
 
-The platform will focus on the following objectives:
+Duplicate events, inconsistent identifiers, spreadsheet date formats, nullable fields and late-arriving records can affect reporting. The platform applies validation and transformation rules to address these issues before data reaches the reporting layer.
 
-- **Unified Data Ingestion:** Establish reliable extraction processes for PostgreSQL, Amazon S3 Parquet datasets, and Google Sheets.
-- **Centralized Data Storage:** Implement a structured data lake and data warehouse to consolidate information from the different sources.
-- **Data Transformation and Modeling:** Develop standardized, tested, and documented analytical models that support consistent business reporting.
-- **Data Quality and Reliability:** Address duplicates, inconsistent formats, nullable fields, late-arriving records, and other source-level data quality challenges.
-- **Workflow Orchestration:** Coordinate ingestion, transformation, and validation workflows with appropriate dependency management, retries, and failure notifications.
-- **Infrastructure and Deployment Automation:** Apply infrastructure as code, containerization, and CI/CD practices to support reproducible and maintainable deployments.
-- **Analytics Enablement:** Provide trusted datasets that enable finance, marketing, and operations teams to make informed business decisions.
+The main objectives were to:
+
+- Extract data from PostgreSQL, Amazon S3 and Google Sheets.
+- Store source data in Parquet format in Google Cloud Storage.
+- Load the data into BigQuery.
+- Clean, standardise and model the data using dbt.
+- Orchestrate ingestion and transformation with Apache Airflow.
+- Provision cloud infrastructure using Terraform.
+- Package the application and Airflow DAGs in Docker.
+- Automate code checks and image publishing with GitHub Actions.
+- Provide a reliable foundation for business analysis and reporting.
+
+## 3. Data Sources
+
+The platform works with eleven datasets across three source systems.
+
+| Source | Datasets | Description |
+|---|---|---|
+| Supabase PostgreSQL | `users`, `restaurants`, `orders`, `order_items`, `payments`, `couriers` | Transactional data covering customers, restaurants, orders, payments and couriers. |
+| Amazon S3 | `app_events`, `driver_gps_pings` | Partitioned Parquet data containing application events and courier GPS telemetry. |
+| Google Sheets | `support_refunds_disputes`, `restaurant_commission_contracts`, `marketing_campaigns_promos`, `courier_shifts_incentives` | Operational and commercial trackers maintained outside the transactional database. |
+
+The PostgreSQL database contains 73,851 records across its six tables. The four Google Sheets contain 4,379 records in total.
+
+Each source required a different extraction approach:
+
+- PostgreSQL records are extracted through Python using `psycopg`.
+- S3 objects are discovered and copied using `boto3`, retaining their source hierarchy.
+- Google Sheets are accessed through the Google Sheets API using a dedicated service account.
+
+## 4. Architecture
+
+The platform follows a raw data lake and central data warehouse approach.
+
+**Architecture diagram**
+
+<!-- Add your draw.io architecture diagram here -->
+![CDEBite end-to-end architecture](docs/images/cdebite-architecture.png)
+
+The diagram should show the three source systems, Python ingestion, Google Cloud Storage, BigQuery, dbt, Airflow, Terraform, Docker, GitHub Actions and Artifact Registry.
+
+At a high level, the data moves through the following stages:
+
+1. **Source extraction:** Python ingestion modules extract data from PostgreSQL, S3 and Google Sheets.
+2. **Raw storage:** Extracted datasets are stored in Google Cloud Storage in Parquet format, with ingestion metadata.
+3. **Warehouse loading:** Raw Parquet data is loaded into the `cdebite_raw` BigQuery dataset.
+4. **Transformation:** dbt cleans and standardises the raw data, builds intermediate models and creates analytical fact and dimension tables.
+5. **Orchestration:** Airflow coordinates the ingestion, loading and transformation tasks.
+6. **Analytics:** The resulting BigQuery marts are available for reporting and further analysis.
+
+Google Cloud Storage acts as the raw data lake, while BigQuery serves as the central analytical warehouse. The transformed datasets are maintained in BigQuery rather than exported into a second object-storage layer.
+
+## 5. Technology Stack
+
+| Technology | Purpose |
+|---|---|
+| Python | Source extraction, data handling and ingestion logic |
+| PostgreSQL / Supabase | Transactional source database |
+| Amazon S3 | Source storage for event and telemetry Parquet files |
+| Google Sheets API | Access to operational and commercial trackers |
+| Google Cloud Storage | Raw data lake |
+| BigQuery | Central data warehouse |
+| Parquet / PyArrow | Columnar storage and schema-controlled data handling |
+| dbt | Data cleaning, transformation, dimensional modelling and testing |
+| Apache Airflow | Workflow orchestration |
+| Docker | Application and Airflow containerisation |
+| Terraform | Cloud infrastructure provisioning |
+| GitHub Actions | CI/CD automation |
+| Google Artifact Registry | Docker image storage |
+| Power BI | Business reporting and visualisation |
+
+## 6. Data Ingestion
+
+The ingestion layer is implemented in Python and organised around the different source systems.
+
+### PostgreSQL
+
+The six transactional tables are extracted from the `cde_capstone_project` schema.
+
+The extraction process uses PostgreSQL server-side cursors and fetches records in batches of 5,000. This avoids loading entire tables into memory at once.
+
+Explicit PyArrow schemas are used when writing Parquet files so that database types are handled consistently. The extracted data also carries metadata such as:
+
+- `source_table`
+- `loaded_at`
+- `extraction_run_id`
+
+A snapshot manifest is published only after all six table uploads have completed successfully. This provides a clear record of a completed extraction and supports controlled replay.
+
+**Incremental extraction limitation**
+
+PostgreSQL incremental extraction is not implemented in the current version. The pipeline uses full snapshots.
+
+During source profiling, four tables had `updated_at` columns, but their reliability for capturing every record modification had not been established. The `order_items` and `couriers` tables exposed `created_at` without a corresponding update timestamp.
+
+Rather than assume that these fields provided reliable change tracking, I retained full snapshot extraction. Incremental processing remains a future improvement requiring validated change detection, checkpointing, deletion handling and destination-side merge logic.
+
+### Amazon S3
+
+The S3 ingestion module discovers Parquet objects in the source bucket and copies them into the raw GCS bucket.
+
+The process preserves the source directory hierarchy and uses object metadata, including ETag and file size, to identify unchanged objects and avoid unnecessary copies.
+
+The source datasets include application events and courier GPS pings. Raw records are preserved so that deduplication and other analytical rules can be applied downstream.
+
+### Google Sheets
+
+Four operational and commercial trackers are extracted through the Google Sheets API.
+
+The ingestion process checks spreadsheet structure, headers, row lengths and empty values before converting the records to Parquet.
+
+A dedicated service account is used to access the spreadsheets and upload the resulting files to GCS. Service account impersonation and Application Default Credentials are used to avoid committing long-lived credentials to the repository.
+
+## 7. Data Warehouse and dbt Modelling
+
+BigQuery is organised into four datasets:
+
+| Dataset | Purpose |
+|---|---|
+| `cdebite_raw` | Source data loaded from the raw Parquet files |
+| `cdebite_stg` | Cleaned and standardised source models |
+| `cdebite_int` | Intermediate transformations and business logic |
+| `cdebite_marts` | Final fact and dimension models for analytics |
+
+The dbt project separates source cleaning from business transformations and final analytical models.
+
+The staging layer handles issues such as inconsistent naming, data types, identifiers and timestamp representations.
+
+The intermediate layer brings related datasets together and applies business rules.
+
+The marts layer provides fact and dimension models for downstream reporting.
+
+### Data quality and modelling decisions
+
+Some of the important decisions made during profiling and modelling include:
+
+- Normalising refund order identifiers by removing the optional leading `#`, trimming whitespace and standardising case before joining to orders.
+- Modelling payments at payment-attempt grain because an order can have more than one payment attempt.
+- Deduplicating GPS pings downstream using `ping_id` and retaining the record with the latest `received_at`.
+- Matching restaurant commission agreements to orders using the contract period valid when the order was placed.
+- Converting Google Sheets serial dates into timestamps while preserving fractional-day precision.
+- Keeping event timestamps separate from ingestion or receipt timestamps.
+
+These decisions help prevent incorrect joins, duplicated financial values and misleading operational metrics.
+
+### dbt lineage
+
+<!-- Add the dbt lineage graph here after generating it with dbt docs. -->
+
+![CDEBite dbt model lineage](docs/images/dbt-lineage.png)
+
+The lineage graph will show how source tables flow through staging and intermediate models into the final fact and dimension tables.
+
+### dbt validation
+
+The completed dbt build produced the following results:
+
+- 29 models
+- 122 tests
+- 151 total operations
+- All operations passed
+
+## 8. Workflow Orchestration with Apache Airflow
+
+Apache Airflow coordinates the multi-source pipeline and the PostgreSQL snapshot replay workflow.
+
+Two DAGs are included:
+
+### Main pipeline: `cdebite_multi_source_pipeline`
+
+This DAG coordinates the extraction of PostgreSQL, S3 and Google Sheets data, loading into BigQuery, and the dbt build.
+
+The tasks are arranged to make dependencies clear and ensure that downstream transformations run after the required ingestion and loading steps.
+
+**Successful main pipeline run**
+
+![CDEBite main Airflow DAG run](docs/images/airflow-main-dag-run.png)
+
+### Snapshot replay: `cdebite_postgres_snapshot_replay`
+
+This DAG supports replaying an explicitly selected immutable PostgreSQL snapshot manifest. It provides a controlled way to restore a known snapshot into the raw warehouse tables.
+
+The replay workflow uses replacement loading for the selected snapshot. It is not an incremental ingestion process.
+
+**Successful snapshot replay DAG run**
+
+![CDEBite PostgreSQL replay DAG run](docs/images/airflow-replay-dag-run.png)
+
+The full pipeline has been executed successfully in the Dockerised Airflow environment, including the dbt build.
+
+## 9. Infrastructure as Code with Terraform
+
+Terraform is used to provision the Google Cloud infrastructure required by the platform.
+
+The infrastructure includes:
+
+- Google Cloud Storage buckets for raw data and Terraform state.
+- BigQuery datasets for the warehouse layers.
+- Service accounts and IAM permissions.
+- Required Google Cloud service access and related configuration.
+
+The Terraform state is stored remotely in a Google Cloud Storage bucket rather than relying on a local state file.
+
+This makes infrastructure changes easier to track and the environment more reproducible.
+
+## 10. Docker and Containerisation
+
+The application and Airflow environment are packaged into a Docker image.
+
+The Docker image includes the Python ingestion code, Airflow DAGs, required dependencies and the tools needed to run the pipeline, including dbt and the Google Cloud CLI.
+
+Docker Compose is used to run the Airflow environment alongside its supporting PostgreSQL service.
+
+The image is published to Google Artifact Registry:
+
+`europe-west3-docker.pkg.dev/cdebite-517321/cdebite-images/cdebite`
+
+The initial release image is tagged `1.0.0`. GitHub Actions also publishes images using the commit SHA and the `latest` tag.
+
+Credentials are supplied to the runtime environment separately and are not stored in the Docker image or committed to the repository.
+
+## 11. CI/CD with GitHub Actions
+
+GitHub Actions automates code checks and Docker image publishing.
+
+The workflow is configured with path filters so that changes to relevant application, DAG, dbt, Docker and dependency files trigger the pipeline. Changes to unrelated files, such as documentation-only updates, do not trigger a build.
+
+### Continuous Integration
+
+The CI job:
+
+1. Checks out the repository.
+2. Sets up Python.
+3. Installs Ruff.
+4. Runs Python linting against the ingestion source code.
+5. Builds the Docker image to verify that the container can be built.
+
+### Continuous Deployment
+
+After a successful CI run, a push to `main` triggers the CD job.
+
+The CD job:
+
+1. Authenticates to Google Cloud using Workload Identity Federation.
+2. Configures Docker authentication for Artifact Registry.
+3. Builds the application image.
+4. Tags the image with the commit SHA and `latest`.
+5. Pushes both tags to Google Artifact Registry.
+
+Workload Identity Federation is used for GitHub Actions authentication rather than storing a long-lived Google Cloud service account key in GitHub secrets.
+
+**Successful GitHub Actions CI/CD run**
+
+![CDEBite GitHub Actions CI/CD successful run](docs/images/github-actions-ci-cd-success.png)
+
+The current workflow publishes the image to Artifact Registry. It does not automatically replace or redeploy an already running Airflow environment.
+
+## 12. Running the Project
+
+The project uses Docker Compose to run the containerised Airflow environment.
+
+### Prerequisites
+
+You will need:
+
+- Git
+- Docker Desktop with WSL2 integration enabled, or a working Docker Engine and Docker Compose installation
+- Access to the required Google Cloud project and resources
+- AWS credentials for the source S3 bucket
+- PostgreSQL connection credentials
+- Google Sheets API access
+- dbt profile configuration for BigQuery
+
+### Clone the repository
+
+```bash
+git clone https://github.com/GaniuKuku/CDEBite.git
+cd CDEBite
+```
+
+### Configure credentials
+
+Before starting the environment, configure the required credentials and local configuration files.
+
+The Compose setup expects the following host-side configuration:
+
+- A project `.env` file containing the required environment variables.
+- AWS credentials under `~/.aws`.
+- Google Application Default Credentials at `~/docker-gcloud/adc.json`.
+- Google Cloud CLI configuration at `~/docker-gcloud/config`.
+- dbt profiles at `~/.dbt/profiles.yml`.
+
+Use your own authorised credentials. Do not commit `.env` files, service account keys, AWS credentials or other secrets to GitHub.
+
+### Start the environment
+
+From the repository root, run:
+
+```bash
+docker compose -f docker/compose.yaml up -d
+```
+
+Check that the containers are running:
+
+```bash
+docker compose -f docker/compose.yaml ps
+```
+
+Open the Airflow interface:
+
+```text
+http://localhost:8080
+```
+
+Log in with the credentials configured for your Airflow environment.
+
+### Run the pipeline
+
+From the Airflow interface:
+
+1. Locate `cdebite_multi_source_pipeline`.
+2. Trigger the DAG.
+3. Monitor task execution and logs.
+4. Check the BigQuery datasets after the run completes.
+
+The PostgreSQL snapshot replay DAG can be triggered separately when replaying a specific immutable snapshot manifest.
+
+### Stop the environment
+
+```bash
+docker compose -f docker/compose.yaml down
+```
+
+This stops the containers while retaining the Docker volumes. Do not use `down -v` unless you deliberately intend to remove the persisted volumes and their data.
+
+## 13. Validation and Results
+
+Validation was carried out at different stages rather than relying only on successful task execution.
+
+The work included:
+
+- Comparing PostgreSQL source and destination row counts.
+- Checking schemas and data types.
+- Profiling null values and duplicate records.
+- Investigating inconsistent identifiers and date formats.
+- Validating the S3 ingestion process and object discovery.
+- Comparing Google Sheets records with their BigQuery raw tables.
+- Running dbt tests against the transformed models.
+- Executing the complete pipeline in the Dockerised Airflow environment.
+- Replaying an explicitly selected PostgreSQL snapshot and checking the resulting table counts.
+
+The PostgreSQL snapshot reconciliation covered 73,851 records across six tables.
+
+| PostgreSQL table | Reconciled rows |
+|---|---:|
+| `users` | 2,000 |
+| `restaurants` | 120 |
+| `orders` | 15,500 |
+| `order_items` | 38,754 |
+| `payments` | 17,327 |
+| `couriers` | 150 |
+| **Total** | **73,851** |
+
+The final dbt build completed with 29 models and 122 tests passing.
+
+## 14. Analytics and Business Use Cases
+
+The final BigQuery marts provide a foundation for business reporting and further analysis.
+
+The main analytical areas include:
+
+**Financial analysis**
+
+Payment attempts, collections, discounts, commission agreements and refund records can be analysed together. However, a complete contribution margin or profit figure requires confirmed business rules for commission calculations, courier cost allocation and refund disbursement.
+
+**Delivery operations**
+
+Order timestamps and courier telemetry can be used to examine preparation and delivery durations, courier activity and differences across cities.
+
+**Marketing and customer behaviour**
+
+Application events and promotional data provide a basis for examining funnel activity, promotion usage and customer ordering behaviour.
+
+Power BI can connect directly to the `cdebite_marts` BigQuery dataset for reporting.
+
+## 15. Known Limitations and Future Improvements
+
+There are a few areas that would need further work before treating this as a fully production-operational platform.
+
+- **PostgreSQL incremental ingestion:** The current implementation uses full snapshots. Incremental extraction requires validated change tracking across the source tables, checkpoint management, deletion handling and merge logic.
+- **Automated testing in CI:** The current GitHub Actions CI workflow runs Ruff linting and a Docker build. Unit, integration and dbt validation are not currently separate CI checks.
+- **Runtime deployment:** The CD workflow publishes new images to Artifact Registry, but automated deployment to a running Airflow environment is not configured.
+- **Alert configuration:** Failure notification should be validated in each deployed environment, including the Docker environment.
+- **Backfill and recovery:** The snapshot replay DAG supports restoration of a selected immutable snapshot. A broader historical backfill and recovery strategy remains an area for further development.
+- **Financial definitions:** Some profitability calculations require additional confirmation of business rules before they can be reported as definitive measures.
+
+These limitations are documented so that the current capabilities of the platform are clear and future improvements can be planned properly.
+
+## 16. Repository Structure
+
+The repository is organised around ingestion, orchestration, transformation, infrastructure and deployment.
+
+```text
+CDEBite/
+├── .github/
+│   └── workflows/
+│       └── ci-cd.yml
+├── dbt/
+│   ├── models/
+│   │   ├── staging/
+│   │   ├── intermediate/
+│   │   └── marts/
+│   ├── tests/
+│   ├── macros/
+│   └── dbt_project.yml
+├── docker/
+│   ├── Dockerfile
+│   ├── Dockerfile.dockerignore
+│   ├── compose.yaml
+│   └── requirements-docker.txt
+├── docs/
+│   └── images/
+│       ├── cdebite-architecture.png
+│       ├── airflow-main-dag-run.png
+│       ├── airflow-replay-dag-run.png
+│       ├── github-actions-ci-cd-success.png
+│       └── dbt-lineage.png
+├── src/
+│   └── cdebite/
+│       ├── ...
+├── terraform/
+│   └── ...
+├── tests/
+├── requirements.txt
+├── pyproject.toml
+└── README.md
+```
+
+The tree above shows the main project areas. Individual files and subdirectories may differ as the implementation evolves.
+
+## 17. Final Note
+
+CDEBite brought together transactional, event-driven and manually maintained data that previously lived in separate systems. The work involved more than moving records between services. It required understanding the source data, deciding how each source should be extracted, preserving the raw records, handling data quality issues and building models that can be used for analysis.
+
+The result is a working multi-source data platform with automated orchestration, a tested dbt transformation layer, Terraform-managed cloud infrastructure, Docker containerisation and a GitHub Actions workflow for image publishing.
