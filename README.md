@@ -69,7 +69,7 @@ The platform follows a raw data lake and central data warehouse approach.
 **Architecture diagram**
 
 <!-- Add your draw.io architecture diagram here -->
-![CDEBite end-to-end architecture](docs/images/cdebite-architecture.png)
+![CDEBite end-to-end architecture](docs/cdebite-architecture.png)
 
 The diagram should show the three source systems, Python ingestion, Google Cloud Storage, BigQuery, dbt, Airflow, Terraform, Docker, GitHub Actions and Artifact Registry.
 
@@ -181,7 +181,7 @@ These decisions help prevent incorrect joins, duplicated financial values and mi
 
 <!-- Add the dbt lineage graph here after generating it with dbt docs. -->
 
-![CDEBite dbt model lineage](docs/images/dbt-lineage.png)
+![CDEBite dbt model lineage](docs/dbtlineage.png)
 
 The lineage graph will show how source tables flow through staging and intermediate models into the final fact and dimension tables.
 
@@ -208,7 +208,7 @@ The tasks are arranged to make dependencies clear and ensure that downstream tra
 
 **Successful main pipeline run**
 
-![CDEBite main Airflow DAG run](docs/images/airflow-main-dag-run.png)
+![CDEBite main Airflow DAG run](docs/cdebitepipelinegraph.png)
 
 ### Snapshot replay: `cdebite_postgres_snapshot_replay`
 
@@ -218,7 +218,7 @@ The replay workflow uses replacement loading for the selected snapshot. It is no
 
 **Successful snapshot replay DAG run**
 
-![CDEBite PostgreSQL replay DAG run](docs/images/airflow-replay-dag-run.png)
+![CDEBite PostgreSQL replay DAG run](docs/snapshotgraph.png)
 
 The full pipeline has been executed successfully in the Dockerised Airflow environment, including the dbt build.
 
@@ -285,7 +285,7 @@ Workload Identity Federation is used for GitHub Actions authentication rather th
 
 **Successful GitHub Actions CI/CD run**
 
-![CDEBite GitHub Actions CI/CD successful run](docs/images/github-actions-ci-cd-success.png)
+![CDEBite GitHub Actions CI/CD successful run](docs/cicd.png)
 
 The current workflow publishes the image to Artifact Registry. It does not automatically replace or redeploy an already running Airflow environment.
 
@@ -453,7 +453,6 @@ CDEBite/
 │   ├── compose.yaml
 │   └── requirements-docker.txt
 ├── docs/
-│   └── images/
 │       ├── cdebite-architecture.png
 │       ├── airflow-main-dag-run.png
 │       ├── airflow-replay-dag-run.png
