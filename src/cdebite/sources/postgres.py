@@ -21,6 +21,23 @@ TABLES = [
 ]
 
 
+# Timestamp and primary-key columns used for incremental extraction.
+INCREMENTAL_COLUMNS = {
+    "users": {"watermark": "updated_at", "primary_key": "user_id"},
+    "restaurants": {
+        "watermark": "updated_at",
+        "primary_key": "restaurant_id",
+    },
+    "orders": {"watermark": "updated_at", "primary_key": "order_id"},
+    "payments": {"watermark": "updated_at", "primary_key": "payment_id"},
+    "order_items": {
+        "watermark": "created_at",
+        "primary_key": "order_item_id",
+    },
+    "couriers": {"watermark": "created_at", "primary_key": "courier_id"},
+}
+
+
 def get_connection():
     """Create a connection to the source PostgreSQL database."""
     return psycopg.connect(
@@ -61,6 +78,90 @@ def extract_table(
                 dict(zip(columns, row))
                 for row in rows
             ]
+
+
+
+def extract_table_since(
+    conn,
+    table_name: str,
+    watermark_value,
+    upper_bound=None,
+    schema_name: str = SOURCE_SCHEMA,
+    batch_size: int = 5000,
+) -> Iterator[list[dict]]:
+    """Stream records within an incremental timestamp window."""
+
+    if table_name not in INCREMENTAL_COLUMNS:
+        raise ValueError(
+            f"No incremental configuration for table: {table_name}"
+        )
+
+    if batch_size <= 0:
+        raise ValueError("batch_size must be greater than zero")
+
+    if upper_bound is None:
+        return
+
+    config = INCREMENTAL_COLUMNS[table_name]
+    watermark_column = config["watermark"]
+    primary_key = config["primary_key"]
+
+    query = sql.SQL(
+        """
+        SELECT *
+        FROM {}.{}
+        WHERE {} >= %s
+          AND {} <= %s
+        ORDER BY {}, {}
+        """
+    ).format(
+        sql.Identifier(schema_name),
+        sql.Identifier(table_name),
+        sql.Identifier(watermark_column),
+        sql.Identifier(watermark_column),
+        sql.Identifier(watermark_column),
+        sql.Identifier(primary_key),
+    )
+
+    cursor_name = f"incremental_{uuid4().hex}"
+
+    with conn.cursor(name=cursor_name) as cursor:
+        cursor.execute(query, (watermark_value, upper_bound))
+
+        columns = [column.name for column in cursor.description]
+
+        while rows := cursor.fetchmany(batch_size):
+            yield [
+                dict(zip(columns, row))
+                for row in rows
+            ]
+
+
+def get_table_max_watermark(
+    conn,
+    table_name: str,
+    schema_name: str = SOURCE_SCHEMA,
+):
+    """Capture the current maximum source timestamp for a table."""
+
+    if table_name not in INCREMENTAL_COLUMNS:
+        raise ValueError(
+            f"No incremental configuration for table: {table_name}"
+        )
+
+    watermark_column = INCREMENTAL_COLUMNS[table_name]["watermark"]
+
+    query = sql.SQL(
+        "SELECT MAX({}) FROM {}.{}"
+    ).format(
+        sql.Identifier(watermark_column),
+        sql.Identifier(schema_name),
+        sql.Identifier(table_name),
+    )
+
+    with conn.cursor() as cursor:
+        cursor.execute(query)
+        return cursor.fetchone()[0]
 
 
 def extract_tables(
