@@ -1,29 +1,26 @@
-import sys
 import json
-from pathlib import Path
+import sys
 from datetime import timedelta
+from pathlib import Path
 
 import pendulum
-from google.cloud import storage
-
-from airflow.sdk import DAG, TaskGroup
+from airflow.providers.smtp.notifications.smtp import send_smtp_notification
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.operators.python import PythonOperator
-from airflow.providers.smtp.notifications.smtp import send_smtp_notification
-
+from airflow.sdk import DAG, TaskGroup
+from google.cloud import storage
 
 DAG_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(DAG_DIR))
 
 from config_ import (
-    PROJECT_DIR,
-    PYTHON,
+    BQ_LOCATION,
     DBT,
     GCP_PROJECT,
-    BQ_LOCATION,
     GCS_BUCKET,
+    PROJECT_DIR,
+    PYTHON,
 )
-
 
 POSTGRES_TABLES = [
     "couriers",
@@ -162,6 +159,7 @@ def create_bq_load_task(
     return BashOperator(
         task_id=task_id,
         bash_command=load_command,
+        pool="postgres_raw_writes",
     )
 
 
