@@ -82,6 +82,8 @@ At a high level, the data moves through the following stages:
 5. **Orchestration:** Airflow coordinates the ingestion, loading and transformation tasks.
 6. **Analytics:** The resulting BigQuery marts are available for reporting and further analysis.
 
+For PostgreSQL, the platform supports both full snapshot extraction and timestamp-based incremental ingestion. The incremental workflow uses previously committed watermarks stored in Google Cloud Storage to identify records for extraction. Extracted records are written to Parquet, loaded into BigQuery staging tables and merged into the raw warehouse tables. The checkpoint is updated only after the corresponding BigQuery merges complete successfully.
+
 Google Cloud Storage acts as the raw data lake, while BigQuery serves as the central analytical warehouse. The transformed datasets are maintained in BigQuery rather than exported into a second object-storage layer.
 
 ## 5. Technology Stack
@@ -121,13 +123,44 @@ Explicit PyArrow schemas are used when writing Parquet files so that database ty
 
 A snapshot manifest is published only after all six table uploads have completed successfully. This provides a clear record of a completed extraction and supports controlled replay.
 
-**Incremental extraction limitation**
+**Incremental extraction**
 
-PostgreSQL incremental extraction is not implemented in the current version. The pipeline uses full snapshots.
+In addition to full snapshot extraction, the platform now supports timestamp-based incremental PostgreSQL ingestion.
 
-During source profiling, four tables had `updated_at` columns, but their reliability for capturing every record modification had not been established. The `order_items` and `couriers` tables exposed `created_at` without a corresponding update timestamp.
+The incremental extraction process uses the following timestamp columns:
 
-Rather than assume that these fields provided reliable change tracking, I retained full snapshot extraction. Incremental processing remains a future improvement requiring validated change detection, checkpointing, deletion handling and destination-side merge logic.
+| PostgreSQL table | Watermark column |
+|---|---|
+| `users` | `updated_at` |
+| `restaurants` | `updated_at` |
+| `orders` | `updated_at` |
+| `payments` | `updated_at` |
+| `order_items` | `created_at` |
+| `couriers` | `created_at` |
+
+The extraction process uses a 24-hour overlap when evaluating records against the previously committed watermark. This provides a window for capturing records that may have arrived late or been updated close to the previous extraction boundary.
+
+The incremental workflow follows these steps:
+
+1. Reads the previously committed watermarks from a checkpoint stored in Google Cloud Storage.
+2. Extracts records from PostgreSQL using the configured timestamp column and overlap window.
+3. Writes the extracted records to Parquet files in the raw GCS bucket.
+4. Loads the extracted data into temporary BigQuery staging tables.
+5. Validates the staged data before merging.
+6. Uses BigQuery MERGE statements to insert new records and update existing records in the raw tables.
+7. Publishes the updated checkpoint only after the required merges complete successfully.
+
+The checkpoint is maintained in:
+
+`gs://cdebite-raw-517321/postgres/cde_capstone_project/_checkpoints/incremental.json`
+
+This approach allows subsequent runs to process changes since the previous successful extraction rather than repeatedly extracting the complete PostgreSQL tables.
+
+**Implementation considerations**
+
+This is timestamp-based incremental extraction, not Change Data Capture (CDC). The source timestamp columns are not indexed, and hard-deleted records cannot be detected through the current extraction approach. The `created_at` columns used for `order_items` and `couriers` also do not capture updates to existing records.
+
+The 24-hour overlap helps address late-arriving changes, but it does not guarantee that every possible source modification or deletion will be captured. Periodic full snapshots remain useful for reconciliation and recovery.
 
 ### Amazon S3
 
@@ -196,15 +229,9 @@ The completed dbt build produced the following results:
 
 ## 8. Workflow Orchestration with Apache Airflow
 
-Apache Airflow coordinates the multi-source pipeline and the PostgreSQL snapshot replay workflow.
+Apache Airflow coordinates the multi-source ingestion, PostgreSQL snapshot replay and PostgreSQL incremental ingestion workflows.
 
-Two DAGs are included:
-
-### Main pipeline: `cdebite_multi_source_pipeline`
-
-This DAG coordinates the extraction of PostgreSQL, S3 and Google Sheets data, loading into BigQuery, and the dbt build.
-
-The tasks are arranged to make dependencies clear and ensure that downstream transformations run after the required ingestion and loading steps.
+Three DAGs are included:
 
 **Successful main pipeline run**
 
@@ -221,6 +248,22 @@ The replay workflow uses replacement loading for the selected snapshot. It is no
 ![CDEBite PostgreSQL replay DAG run](docs/snapshotgraph.png)
 
 The full pipeline has been executed successfully in the Dockerised Airflow environment, including the dbt build.
+
+### PostgreSQL incremental ingestion: `cdebite_postgres_incremental`
+
+This DAG handles timestamp-based incremental extraction of the six PostgreSQL source tables.
+
+The workflow is separated into extraction, staging, validation and merge operations. It reads the previously committed watermarks from the GCS checkpoint, extracts qualifying records using the configured timestamp columns and 24-hour overlap, and writes the extracted data to Parquet in GCS.
+
+The extracted records are subsequently loaded into BigQuery staging tables and merged into the existing raw tables. The checkpoint is updated only after the required merges complete successfully.
+
+The DAG includes retry handling, task execution timeouts and failure notification. A dedicated Airflow pool controls concurrent writes to the PostgreSQL raw warehouse tables.
+
+**Successful PostgreSQL incremental ingestion DAG run**
+
+![CDEBite PostgreSQL incremental ingestion DAG run](docs/postgresincrementaldag.png)
+
+The workflows have been executed successfully in the local Docker Compose Airflow environment, including the multi-source pipeline, PostgreSQL snapshot replay and PostgreSQL incremental ingestion.
 
 ## 9. Infrastructure as Code with Terraform
 
@@ -350,23 +393,28 @@ Log in with the credentials configured for your Airflow environment.
 
 ### Run the pipeline
 
-From the Airflow interface:
+From the Airflow interface, the following DAGs can be triggered:
+
+**Full multi-source pipeline**
 
 1. Locate `cdebite_multi_source_pipeline`.
 2. Trigger the DAG.
 3. Monitor task execution and logs.
-4. Check the BigQuery datasets after the run completes.
+4. Check the resulting BigQuery datasets.
 
-The PostgreSQL snapshot replay DAG can be triggered separately when replaying a specific immutable snapshot manifest.
+**PostgreSQL snapshot replay**
 
-### Stop the environment
+Locate `cdebite_postgres_snapshot_replay` and trigger it when replaying a specific immutable snapshot manifest.
 
-```bash
-docker compose -f docker/compose.yaml down
-```
+**PostgreSQL incremental ingestion**
 
-This stops the containers while retaining the Docker volumes. Do not use `down -v` unless you deliberately intend to remove the persisted volumes and their data.
+1. Locate `cdebite_postgres_incremental`.
+2. Trigger the DAG.
+3. Monitor extraction, staging, validation and merge tasks.
+4. Check the updated PostgreSQL raw tables in BigQuery.
+5. Verify the committed checkpoint in the GCS bucket.
 
+The incremental workflow uses its stored checkpoint to determine the next extraction window. It does not require manually specifying a new watermark for each run.
 ## 13. Validation and Results
 
 Validation was carried out at different stages rather than relying only on successful task execution.
@@ -395,6 +443,8 @@ The PostgreSQL snapshot reconciliation covered 73,851 records across six tables.
 | `couriers` | 150 |
 | **Total** | **73,851** |
 
+The timestamp-based PostgreSQL incremental ingestion workflow was also executed successfully. The run validated the extraction, Parquet storage, BigQuery staging, destination merge and checkpoint update process across the six PostgreSQL source tables. The checkpoint was committed after the required BigQuery merges completed successfully.
+
 The final dbt build completed with 29 models and 122 tests passing.
 
 ## 14. Analytics and Business Use Cases
@@ -421,9 +471,9 @@ Power BI can connect directly to the `cdebite_marts` BigQuery dataset for report
 
 There are a few areas that would need further work before treating this as a fully production-operational platform.
 
-- **PostgreSQL incremental ingestion:** The current implementation uses full snapshots. Incremental extraction requires validated change tracking across the source tables, checkpoint management, deletion handling and merge logic.
-- **Automated testing in CI:** The current GitHub Actions CI workflow runs Ruff linting and a Docker build. Unit, integration and dbt validation are not currently separate CI checks.
-- **Runtime deployment:** The CD workflow publishes new images to Artifact Registry, but automated deployment to a running Airflow environment is not configured.
+- **PostgreSQL change tracking:** Timestamp-based incremental ingestion is implemented using `updated_at` and `created_at` columns with a 24-hour overlap. However, the source timestamp columns are not indexed, hard deletions are not captured, and changes to existing `order_items` and `couriers` records cannot be detected through their `created_at` columns. Periodic full snapshots remain useful for reconciliation.
+- **Automated testing in CI:** The GitHub Actions workflow currently performs Ruff linting and Docker image build validation. dbt model execution and data-quality tests are performed through the Airflow workflow rather than as separate GitHub Actions CI jobs.
+- **Runtime deployment:** The Docker image is published to Artifact Registry, while Airflow is operated locally using Docker Compose. Automatic deployment of new images to a remotely hosted Airflow environment is not configured.
 - **Alert configuration:** Failure notification should be validated in each deployed environment, including the Docker environment.
 - **Backfill and recovery:** The snapshot replay DAG supports restoration of a selected immutable snapshot. A broader historical backfill and recovery strategy remains an area for further development.
 - **Financial definitions:** Some profitability calculations require additional confirmation of business rules before they can be reported as definitive measures.
@@ -458,9 +508,20 @@ CDEBite/
 │       ├── airflow-replay-dag-run.png
 │       ├── github-actions-ci-cd-success.png
 │       └── dbt-lineage.png
+├── airflow/
+│   └── dags/
+│       ├── cdebite_pipeline.py
+│       ├── cdebite_postgres_snapshot_replay.py
+│       └── cdebite_postgres_incremental.py
 ├── src/
 │   └── cdebite/
-│       ├── ...
+│       ├── pipelines/
+│       │   ├── postgres_incremental.py
+│       │   └── postgres_incremental_load.py
+│       ├── storage/
+│       │   └── postgres_checkpoint.py
+│       └── sources/
+│           └── postgres.py
 ├── terraform/
 │   └── ...
 ├── tests/
